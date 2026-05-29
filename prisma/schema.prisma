@@ -1,0 +1,186 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  INSPECTOR
+  QUALITY_MANAGER
+  ADMIN
+}
+
+enum TaskStatus {
+  pending
+  inspecting
+  passed
+  failed
+  disposed
+}
+
+enum InspectionType {
+  TEXT
+  NUMERIC
+}
+
+enum DispositionAction {
+  RETURN
+  REWORK
+  SCRAP
+  CONCESSION
+}
+
+enum AuditAction {
+  LOGIN
+  CREATE_TASK
+  SUBMIT_RESULT
+  CREATE_DISPOSITION
+  CLOSE_DISPOSITION
+  UPDATE_STATUS
+}
+
+model User {
+  id        String   @id @default(uuid())
+  username  String   @unique
+  password  String
+  name      String
+  role      UserRole @default(INSPECTOR)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  inspectionTasks   InspectionTask[]  @relation("Inspector")
+  assignedTasks     InspectionTask[]  @relation("Assignee")
+  inspectionResults InspectionResult[]
+  dispositionOrders DispositionOrder[]
+  auditLogs         AuditLog[]
+
+  @@map("users")
+}
+
+model InspectionPlan {
+  id          String   @id @default(uuid())
+  name        String
+  code        String   @unique
+  description String?
+  items       Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  inspectionTasks InspectionTask[]
+
+  @@map("inspection_plans")
+}
+
+model InspectionTask {
+  id             String     @id @default(uuid())
+  taskNo         String     @unique
+  planId         String
+  inspectorId    String?
+  assigneeId     String?
+  batchNo        String
+  supplierName   String?
+  materialName   String
+  quantity       Int
+  unit           String?
+  status         TaskStatus @default(pending)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  startedAt      DateTime?
+  completedAt    DateTime?
+
+  plan             InspectionPlan   @relation(fields: [planId], references: [id])
+  inspector        User?            @relation("Inspector", fields: [inspectorId], references: [id])
+  assignee         User?            @relation("Assignee", fields: [assigneeId], references: [id])
+  results          InspectionResult[]
+  defects          DefectRecord[]
+  dispositionOrder DispositionOrder?
+  idempotencyRecords IdempotencyRecord[]
+
+  @@map("inspection_tasks")
+}
+
+model InspectionResult {
+  id              String   @id @default(uuid())
+  taskId          String             @unique
+  inspectorId     String
+  idempotencyKey  String?
+  itemName        String
+  itemType        InspectionType
+  specification   String?
+  lowerLimit      Float?
+  upperLimit      Float?
+  actualValue     String?
+  isPassed        Boolean
+  remark          String?
+  createdAt       DateTime @default(now())
+
+  task InspectionTask @relation(fields: [taskId], references: [id])
+  user User           @relation(fields: [inspectorId], references: [id])
+
+  @@map("inspection_results")
+}
+
+model DefectRecord {
+  id          String   @id @default(uuid())
+  taskId      String
+  itemName    String
+  description String
+  severity    String?
+  imagePath   String?
+  createdAt   DateTime @default(now())
+
+  task InspectionTask @relation(fields: [taskId], references: [id])
+
+  @@map("defect_records")
+}
+
+model DispositionOrder {
+  id              String             @id @default(uuid())
+  orderNo         String             @unique
+  taskId          String             @unique
+  idempotencyKey  String?
+  handlerId       String?
+  action          DispositionAction?
+  reason          String?
+  remark          String?
+  isClosed        Boolean            @default(false)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  closedAt        DateTime?
+
+  task    InspectionTask @relation(fields: [taskId], references: [id])
+  handler User?          @relation(fields: [handlerId], references: [id])
+
+  @@map("disposition_orders")
+}
+
+model IdempotencyRecord {
+  id             String   @id @default(uuid())
+  taskId         String
+  idempotencyKey String
+  isProcessed    Boolean  @default(false)
+  resultSummary  String?
+  createdAt      DateTime @default(now())
+  processedAt    DateTime?
+
+  task InspectionTask @relation(fields: [taskId], references: [id])
+
+  @@unique([taskId, idempotencyKey])
+  @@map("idempotency_records")
+}
+
+model AuditLog {
+  id        String      @id @default(uuid())
+  userId    String
+  action    AuditAction
+  targetId  String?
+  detail    String?
+  createdAt DateTime    @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("audit_logs")
+}
